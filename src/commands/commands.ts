@@ -40,6 +40,7 @@ import { syncInputs } from "./context.js";
 import { setSyncFooter, syncDrift } from "./footer-status.js";
 import { initConfig } from "./init.js";
 import { SyncOperations } from "./operations.js";
+import { guardReload } from "./reload-guard.js";
 import { handleSecretsCommand } from "./secrets.js";
 import { setupCommand } from "./setup.js";
 
@@ -55,13 +56,17 @@ export async function handleCommand(
 ): Promise<void> {
   const [subcommand = "status", ...rest] = splitArgs(rawArgs);
   const options = parseOptions(rest);
+  // A pull or a checkout can end in ctx.reload(), after which the host has
+  // retired this context. Everything below goes through a guard that drops
+  // later use instead of letting it throw.
+  const { ctx: safe } = guardReload(ctx);
 
   try {
     await ensureStateDir();
-    await runCommand(subcommand, options, ctx);
+    await runCommand(subcommand, options, safe);
   } catch (error) {
-    ctx.ui.setStatus(ACTIVITY_STATUS_KEY, undefined);
-    ctx.ui.notify(errorMessage(error), "error");
+    safe.ui.setStatus(ACTIVITY_STATUS_KEY, undefined);
+    safe.ui.notify(errorMessage(error), "error");
   }
 }
 
