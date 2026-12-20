@@ -4,22 +4,18 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 
 import { isEnabled } from "./commands/args.js";
+import { startAutoSyncInBackground } from "./commands/auto-sync.js";
 import { handleCommand } from "./commands/commands.js";
 import { completePisyncArguments } from "./commands/completions.js";
 import { refreshSyncFooter } from "./commands/footer-status.js";
 import { SyncOperations } from "./commands/operations.js";
-import {
-  isMissingConfigError,
-  loadConfig,
-  loadPartialConfig,
-} from "./config/config.js";
+import { loadConfig, loadPartialConfig } from "./config/config.js";
 import {
   ACTIVITY_STATUS_KEY,
   AUTO_SYNC_OPTIONS,
   STATUS_KEY,
 } from "./domain/constants.js";
 import { ensureStateDir, withLock } from "./state/lock.js";
-import { errorMessage } from "./utils/json-utils.js";
 
 export { isEnabled, parseOptions, splitArgs } from "./commands/args.js";
 export { preflightSnapshotApply } from "./snapshot/apply.js";
@@ -45,7 +41,7 @@ export default function sync(pi: ExtensionAPI): void {
   pi.on("session_start", (_event, ctx) => {
     ctx.ui.setStatus(ACTIVITY_STATUS_KEY, undefined);
     ctx.ui.setStatus(STATUS_KEY, ctx.ui.theme.fg("muted", "PI-SYNC: loading"));
-    startAutoSyncInBackground(ctx, warningState);
+    startAutoSyncInBackground(ctx, () => autoSync(ctx, warningState));
   });
 
   pi.on("session_shutdown", (_event, ctx) => {
@@ -54,49 +50,25 @@ export default function sync(pi: ExtensionAPI): void {
   });
 }
 
-function startAutoSyncInBackground(
-  ctx: ExtensionContext,
-  warningState: { autoSyncWarningShown: boolean },
-): void {
-  setTimeout(() => {
-    void autoSync(ctx, warningState);
-  }, 0);
-}
-
 async function autoSync(
   ctx: ExtensionContext,
   warningState: { autoSyncWarningShown: boolean },
 ): Promise<void> {
-  try {
-    const partial = await loadPartialConfig();
+  const partial = await loadPartialConfig();
 
-    await ensureStateDir();
-    await loadConfig();
+  await ensureStateDir();
+  await loadConfig();
 
-    if (!isEnabled(partial.autoSync ?? process.env.PI_SYNC_AUTO_SYNC, true)) {
-      await refreshSyncFooter(ctx);
+  if (!isEnabled(partial.autoSync ?? process.env.PI_SYNC_AUTO_SYNC, true)) {
+    await refreshSyncFooter(ctx);
 
-      return;
-    }
-
-    await withLock("auto-sync", async () => {
-      await new SyncOperations(ctx, AUTO_SYNC_OPTIONS, {
-        notifyAutoSyncWarnings: !warningState.autoSyncWarningShown,
-      }).autoSync();
-    });
-    warningState.autoSyncWarningShown = true;
-  } catch (error) {
-    if (isMissingConfigError(error)) {
-      ctx.ui.setStatus(STATUS_KEY, undefined);
-
-      return;
-    }
-
-    ctx.ui.setStatus(ACTIVITY_STATUS_KEY, undefined);
-    ctx.ui.setStatus(STATUS_KEY, undefined);
-    ctx.ui.notify(
-      `pi-sync auto sync skipped: ${errorMessage(error)}`,
-      "warning",
-    );
+    return;
   }
+
+  await withLock("auto-sync", async () => {
+    await new SyncOperations(ctx, AUTO_SYNC_OPTIONS, {
+      notifyAutoSyncWarnings: !warningState.autoSyncWarningShown,
+    }).autoSync();
+  });
+  warningState.autoSyncWarningShown = true;
 }
