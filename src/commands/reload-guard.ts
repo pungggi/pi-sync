@@ -4,6 +4,20 @@ import type {
   ExtensionUIContext,
 } from "@earendil-works/pi-coding-agent";
 
+import { errorMessage } from "../utils/json-utils.js";
+
+const STALE_CONTEXT_PATTERN = /extension ctx is stale/i;
+
+/**
+ * Return true when an error indicates Pi retired the extension context after a
+ * session replacement or reload.
+ *
+ * @param error Thrown value to inspect.
+ */
+export function isStaleContextError(error: unknown): boolean {
+  return STALE_CONTEXT_PATTERN.test(errorMessage(error));
+}
+
 /**
  * A context that stays safe to use after `ctx.reload()`.
  *
